@@ -75,6 +75,9 @@ section{padding:88px 0}
 .btn-ghost:hover{background:var(--brand-l)}
 .btn-accent{background:var(--accent);color:#2b1a00}
 .btn-accent:hover{background:var(--accent-d)}
+.btn:disabled,.btn:disabled:hover{opacity:.65;cursor:not-allowed;transform:none}
+.btn[aria-busy="true"]::before{content:"";width:1em;height:1em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
 
 /* header */
 .site-header{position:sticky;top:0;z-index:50;background:rgba(255,255,255,.92);backdrop-filter:saturate(1.4) blur(10px);border-bottom:1px solid transparent;transition:border-color .2s,box-shadow .2s}
@@ -1072,6 +1075,7 @@ const FORM_ENDPOINT = '';
   // Popup đăng ký: mọi nút trỏ tới #dang-ky đều mở form
   const dlg = $('#regDialog'), done = $('#regDone');
   function openReg(course) {
+    if (!done.hidden) setSending(false); // mở lại form sau khi đã gửi thành công
     form.hidden = false; done.hidden = true;
     msg.className = 'form-msg'; msg.textContent = '';
     if (course) $$('#courseChips input').forEach(cb => { if (cb.value === course) cb.checked = true; });
@@ -1112,10 +1116,21 @@ const FORM_ENDPOINT = '';
     new IntersectionObserver(([e]) => { atForm = e.isIntersecting; fabUpdate(); }, { threshold: .05 }).observe(reg);
   }
 
+  // Khoá nút gửi từ lúc bấm cho đến khi gửi xong
+  const submitBtn = form.querySelector('[type=submit]');
+  let sending = false;
+  function setSending(on) {
+    sending = on;
+    submitBtn.disabled = on;
+    submitBtn.setAttribute('aria-busy', on);
+    submitBtn.textContent = on ? 'Đang gửi…' : 'Hoàn tất đăng ký';
+  }
+
   const setInvalid = (el, bad) => el.closest('.field').classList.toggle('invalid', bad);
 
   form.addEventListener('submit', async e => {
     e.preventDefault();
+    if (sending) return; // đang gửi: bỏ qua bấm thêm
     msg.className = 'form-msg'; msg.textContent = '';
     if (form.website.value) return; // chống spam
 
@@ -1152,23 +1167,25 @@ const FORM_ENDPOINT = '';
       return;
     }
 
-    const submit = form.querySelector('[type=submit]');
-    submit.disabled = true; submit.textContent = 'Đang gửi…';
+    setSending(true);
     try {
       // Google Apps Script: gửi dạng text/plain + no-cors để tránh lỗi CORS
+      const ctrl = 'AbortController' in window ? new AbortController() : null;
+      const timer = ctrl && setTimeout(() => ctrl.abort(), 20000); // quá 20 giây coi như lỗi
       await fetch(FORM_ENDPOINT, {
         method: 'POST',
         mode: 'no-cors',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(data)
+        body: JSON.stringify(data),
+        signal: ctrl ? ctrl.signal : undefined
       });
+      clearTimeout(timer);
       form.reset();
-      form.hidden = true; done.hidden = false;
+      form.hidden = true; done.hidden = false; // gửi thành công: nút vẫn khoá
     } catch (err) {
+      setSending(false); // chỉ mở lại nút khi gửi lỗi
       msg.classList.add('warn');
       msg.textContent = 'Chưa gửi được. Vui lòng thử lại hoặc gọi hotline 0869 222 638.';
-    } finally {
-      submit.disabled = false; submit.textContent = 'Hoàn tất đăng ký';
     }
   });
 })();
